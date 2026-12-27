@@ -8,7 +8,7 @@ export default defineConfig({
   title: 'kamayakoi',
 
   // Using the same values as defined in sanity.cli.ts
-  projectId: 'qziej56d',
+  projectId: 'sdnf12aa',
   dataset: 'production',
 
   plugins: [structureTool(), visionTool()],

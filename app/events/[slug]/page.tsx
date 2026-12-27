@@ -36,6 +36,19 @@ export async function generateMetadata({
   };
 }
 
+// Prerender event pages (including the 31 Dec NYE event) so they are served
+// from the CDN instead of being rendered on every request.
+export async function generateStaticParams() {
+  const { getAllEvents } = await import('@/lib/sanity/queries');
+  const events = await getAllEvents();
+  return ((events ?? []) as Array<{ slug?: string | { current?: string } }>)
+    .map(event => ({
+      slug:
+        typeof event.slug === 'string' ? event.slug : event.slug?.current || '',
+    }))
+    .filter(p => p.slug);
+}
+
 export default async function EventPage({
   params: paramsPromise,
 }: {

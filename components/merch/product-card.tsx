@@ -78,7 +78,7 @@ function ProductCardContent({ product }: { product: SanityProduct }) {
                 fill
                 sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
                 className="object-cover object-center transition-transform duration-300 group-hover:scale-105"
-                quality={100}
+                quality={75}
                 placeholder={
                   product.images?.[0]?.asset?.metadata?.lqip
                     ? 'blur'

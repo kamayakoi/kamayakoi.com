@@ -1,5 +1,26 @@
 import { cache } from 'react';
 import { client } from './client';
+import { optimizeSanityImageUrls } from './image-url';
+
+/**
+ * Fetch from Sanity and rewrite image URLs to resized, auto-format variants so
+ * the original multi-megabyte uploads are never served.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches client.fetch's untyped default
+async function sanityFetch<R = any>(
+  query: string,
+  params: Record<string, unknown> = {},
+  options?: { next?: { revalidate?: number | false; tags?: string[] } }
+): Promise<R> {
+  // Call through client.fetch directly so `this` stays bound to the client.
+  const fetchTyped = client.fetch.bind(client) as unknown as (
+    query: string,
+    params: Record<string, unknown>,
+    options?: { next?: { revalidate?: number | false; tags?: string[] } }
+  ) => Promise<R>;
+  const result = await fetchTyped(query, params, options);
+  return optimizeSanityImageUrls(result);
+}
 
 // Helper function to get cache configuration based on environment
 const getCacheConfig = (tags: string[]) => ({
@@ -11,7 +32,7 @@ const getCacheConfig = (tags: string[]) => ({
 
 // Events
 export async function getLatestEvents(limit = 3) {
-  return client.fetch(
+  return sanityFetch(
     `
     *[_type == "event"] | order(date desc) [0...$limit] {
       _id,
@@ -43,11 +64,11 @@ export const getAllEvents = async (): Promise<Event[]> => {
     "flyer": flyer.asset->{url},
     ticketsAvailable
   }`;
-  return await client.fetch(query);
+  return await sanityFetch(query, {}, getCacheConfig(['events']));
 };
 
 export async function getEventBySlug(slug: string, locale: string) {
-  const event = await client.fetch(
+  const event = await sanityFetch(
     `
     *[_type == "event" && slug.current == $slug][0] {
       _id,
@@ -201,7 +222,7 @@ export interface EventPageData {
 export async function getEventPageData(
   slug: string
 ): Promise<EventPageData | null> {
-  const event = await client.fetch(
+  const event = await sanityFetch(
     `
     *[_type == "event" && slug.current == $slug][0] {
       _id,
@@ -281,7 +302,7 @@ export async function getEventPageData(
 
 // Stories (using post schema)
 export async function getLatestBlogPosts(limit = 2) {
-  return client.fetch(
+  return sanityFetch(
     `
     *[_type == "post"] | order(publishedAt desc) [0...$limit] {
       _id,
@@ -325,7 +346,8 @@ export async function getLatestBlogPosts(limit = 2) {
 }
 
 export async function getAllBlogPosts() {
-  return client.fetch(`
+  return sanityFetch(
+    `
     *[_type == "post"] | order(publishedAt desc) {
       _id,
       title,
@@ -361,11 +383,14 @@ export async function getAllBlogPosts() {
       body,
       body_fr
     }
-  `);
+  `,
+    {},
+    getCacheConfig(['posts'])
+  );
 }
 
 export async function getBlogPostBySlug(slug: string) {
-  const post = await client.fetch(
+  const post = await sanityFetch(
     `
     *[_type == "post" && slug.current == $slug][0] {
       _id,
@@ -412,7 +437,8 @@ export async function getBlogPostBySlug(slug: string) {
       body_zh
     }
   `,
-    { slug }
+    { slug },
+    getCacheConfig([`post-${slug}`, 'posts'])
   );
 
   return post;
@@ -425,7 +451,7 @@ export async function getRelatedPosts(
   limit = 3
 ) {
   if (!tags || tags.length === 0) {
-    return client.fetch(
+    return sanityFetch(
       `
       *[_type == "post" && slug.current != $currentSlug] | order(publishedAt desc)[0...${limit}] {
         _id,
@@ -460,11 +486,12 @@ export async function getRelatedPosts(
         }
       }
     `,
-      { currentSlug }
+      { currentSlug },
+      getCacheConfig(['posts'])
     );
   }
 
-  return client.fetch(
+  return sanityFetch(
     `
     *[_type == "post" && slug.current != $currentSlug && count(tags[@ in $tags]) > 0] | order(publishedAt desc)[0...${limit}] {
       _id,
@@ -500,12 +527,13 @@ export async function getRelatedPosts(
       }
     }
   `,
-    { currentSlug, tags }
+    { currentSlug, tags },
+    getCacheConfig(['posts'])
   );
 }
 
 export async function getStory() {
-  return client.fetch(
+  return sanityFetch(
     `*[_type == "story"][0]{
       title,
       subtitle,
@@ -514,13 +542,15 @@ export async function getStory() {
         "url": url,
         "alt": alt
       }
-    }`
+    }`,
+    {},
+    getCacheConfig(['posts'])
   );
 }
 
 // Products (New Section)
 export async function getAllProducts() {
-  return client.fetch(
+  return sanityFetch(
     `
     *[_type == "product"] | order(name asc) {
       _id,
@@ -557,7 +587,7 @@ export async function getAllProducts() {
 }
 
 export async function getProductBySlug(slug: string) {
-  return client.fetch(
+  return sanityFetch(
     `
     *[_type == "product" && slug.current == $slug][0] {
       _id,
@@ -611,7 +641,7 @@ export const getShippingSettings = async (): Promise<ShippingSettings> => {
   const query = `*[_type == "homepage"][0] {
     defaultShippingCost,
   }`;
-  const result = await client.fetch<{ defaultShippingCost?: number }>(
+  const result = await sanityFetch<{ defaultShippingCost?: number }>(
     query,
     {},
     getCacheConfig(['homepage', 'settings'])
@@ -631,7 +661,7 @@ export const getHomepageThemeSettings = cache(
     const query = `*[_type == "homepage"][0] {
       primaryButtonColor,
     }`;
-    const result = await client.fetch<{ primaryButtonColor?: string }>(
+    const result = await sanityFetch<{ primaryButtonColor?: string }>(
       query,
       {},
       getCacheConfig(['homepage', 'settings'])
@@ -681,7 +711,11 @@ export const getEventsForScroller = async (
     // Add other fields if ImageScroller is adapted to show them
   }`;
   // Use the specific interface in the fetch call as well for better type safety
-  return await client.fetch<EventScrollerData[]>(query, { limit });
+  return await sanityFetch<EventScrollerData[]>(
+    query,
+    { limit },
+    getCacheConfig(['events'])
+  );
 };
 
 // New query for Parallax Gallery
@@ -698,7 +732,11 @@ export const getEventsForParallax = async (
     description,
     ticketsAvailable
   }`;
-  return await client.fetch<EventParallaxData[]>(query, { limit });
+  return await sanityFetch<EventParallaxData[]>(
+    query,
+    { limit },
+    getCacheConfig(['events'])
+  );
 };
 
 // ================================= Homepage ================================
@@ -740,7 +778,7 @@ export const getHomepageLayoutData = cache(
         }
       }`;
 
-      const result = await client.fetch<{
+      const result = await sanityFetch<{
         primaryButtonColor?: string;
         audioPlayerEnabled?: boolean;
         autoPlayMusic?: boolean;
@@ -817,7 +855,7 @@ export const getAllArtists = async (): Promise<ArtistData[]> => {
     isResident,
     role
   }`;
-  return await client.fetch<ArtistData[]>(
+  return await sanityFetch<ArtistData[]>(
     query,
     {},
     getCacheConfig(['artists'])
@@ -839,7 +877,7 @@ export const getArtistBySlug = async (
     isResident,
     role
   }`;
-  return await client.fetch<ArtistData | null>(
+  return await sanityFetch<ArtistData | null>(
     query,
     { slug },
     getCacheConfig([`artist-${slug}`, 'artists'])
@@ -862,7 +900,7 @@ export const getHomepagePromoEvent =
       title
     }
   }`;
-    const result = await client.fetch<{ promoEvent?: HomepagePromoEventData }>(
+    const result = await sanityFetch<{ promoEvent?: HomepagePromoEventData }>(
       query,
       {},
       getCacheConfig(['homepage', 'events'])
@@ -881,7 +919,7 @@ export const getNavigationSettings = async (): Promise<NavigationSettings> => {
       showBlogInNavigation,
       showArchivesInNavigation,
     }`;
-  const result = await client.fetch<NavigationSettings>(
+  const result = await sanityFetch<NavigationSettings>(
     query,
     {},
     getCacheConfig(['homepage', 'navigation'])
@@ -979,7 +1017,7 @@ export const getHomepageContent = cache(
     }
   }`;
 
-    const result = await client.fetch<HomepageData | null>(
+    const result = await sanityFetch<HomepageData | null>(
       query,
       {},
       getCacheConfig(['homepage'])
@@ -1014,7 +1052,7 @@ export const getArchiveImages = async (): Promise<ArchiveImageData[]> => {
     }
   }`;
 
-  const galleries = await client.fetch<
+  const galleries = await sanityFetch<
     Array<{
       _id: string;
       title: string;
@@ -1086,7 +1124,7 @@ export const getAllMedia = async (): Promise<MediaItem[]> => {
     publishedAt
   }`;
 
-  return await client.fetch<MediaItem[]>(query, {}, getCacheConfig(['media']));
+  return await sanityFetch<MediaItem[]>(query, {}, getCacheConfig(['media']));
 };
 
 // Fetch media items (chronological order)
@@ -1106,7 +1144,7 @@ export const getMedia = async (limit = 10): Promise<MediaItem[]> => {
     publishedAt
   }`;
 
-  return await client.fetch<MediaItem[]>(
+  return await sanityFetch<MediaItem[]>(
     query,
     { limit },
     getCacheConfig(['media'])
@@ -1133,7 +1171,7 @@ export const getMediaByType = async (
     publishedAt
   }`;
 
-  return await client.fetch<MediaItem[]>(
+  return await sanityFetch<MediaItem[]>(
     query,
     { type, limit },
     getCacheConfig(['media'])

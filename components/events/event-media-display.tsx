@@ -30,8 +30,11 @@ export function EventMediaDisplay({
   // Determine if both media types are available
   const hasBoth = flyerUrl && promoVideoUrl;
 
-  // State to manage which media to show
-  const [showVideo, setShowVideo] = useState(!!promoVideoUrl);
+  // State to manage which media to show. When a flyer exists, start on the
+  // flyer so the promo video (often tens of MB from Sanity) is only fetched
+  // when the visitor chooses to play it.
+  const [showVideo, setShowVideo] = useState(!!promoVideoUrl && !flyerUrl);
+  const [videoRequested, setVideoRequested] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
 
   // Load saved video state on mount
@@ -100,6 +103,7 @@ export function EventMediaDisplay({
       setShowVideo(newShowVideo);
 
       if (newShowVideo) {
+        setVideoRequested(true);
         // Switching to video - pause music if it's playing
         if (isMusicPlaying) {
           pauseMusic();
@@ -122,10 +126,13 @@ export function EventMediaDisplay({
         <video
           ref={videoRef}
           src={promoVideoUrl}
-          autoPlay
+          autoPlay={videoRequested}
           loop
           muted={isMuted}
           playsInline
+          controls={!videoRequested}
+          preload={videoRequested ? 'auto' : 'none'}
+          poster={flyerUrl}
           className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 hover:scale-105"
         />
 

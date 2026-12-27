@@ -1,7 +1,6 @@
 import type React from 'react';
 import type { Metadata } from 'next';
 import { Geist_Mono } from 'next/font/google';
-import { cookies } from 'next/headers';
 import './globals.css';
 import { Toaster } from '@/components/ui/sonner';
 import { Analytics } from '@vercel/analytics/react';
@@ -12,10 +11,6 @@ import { CartProvider } from '@/components/merch/cart/cart-context';
 import { WishlistProvider } from '@/components/merch/wishlist/wishlist-context';
 import { getHomepageLayoutData } from '@/lib/sanity/queries';
 import { ThemeProvider } from '@/lib/contexts/ThemeContext';
-import {
-  parseLanguageCookie,
-  LANGUAGE_COOKIE_KEY,
-} from '@/lib/i18n/language-cookie';
 import type { Language } from '@/lib/i18n/config';
 
 const geistMono = Geist_Mono({
@@ -112,10 +107,13 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const layoutData = await getHomepageLayoutData();
-  const cookieStore = await cookies();
-  const initialLanguage = parseLanguageCookie(
-    cookieStore.get(LANGUAGE_COOKIE_KEY)?.value
-  ) as Language;
+  // Do not read cookies here: a cookie read in the root layout makes every page
+  // dynamic (private, no-store) and re-renders on each request. The language is
+  // resolved on the client from localStorage/cookie by TranslationProvider, so
+  // pages can be statically generated and served from the CDN. The server
+  // renders the default language ('fr'); <html suppressHydrationWarning>
+  // tolerates the client updating lang.
+  const initialLanguage: Language = 'fr';
 
   return (
     <html lang={initialLanguage} className="dark" suppressHydrationWarning>

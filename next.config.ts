@@ -3,7 +3,10 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   /* config options here */
   images: {
-    qualities: [100, 75],
+    qualities: [75],
+    // Keep optimized images for 31 days so Vercel rarely re-fetches the
+    // source image from Sanity (Sanity bills that origin bandwidth).
+    minimumCacheTTL: 2678400,
     remotePatterns: [
       {
         protocol: 'https',

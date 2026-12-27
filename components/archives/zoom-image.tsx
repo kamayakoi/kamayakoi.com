@@ -62,19 +62,20 @@ export function ZoomImage({
               isValidDimensions && numericWidth > numericHeight;
 
             const baseUrl = img.url.split('?')[0];
-            // Request at most the original width, but cap for performance
+            // Request at most the original width, capped at 1200px to limit
+            // Sanity bandwidth (the viewer shows images at ~70vw at most).
             const imageSrcWidth = isValidDimensions
-              ? Math.min(numericWidth, 1600)
+              ? Math.min(numericWidth, 1200)
               : isLandscape
-                ? 1400
+                ? 1200
                 : 1000;
-            const imageSrc = `${baseUrl}?w=${imageSrcWidth}&auto=format&q=90`;
+            const imageSrc = `${baseUrl}?w=${imageSrcWidth}&auto=format&q=80`;
 
-            // Full-size URL for download (original dimensions, cap at 4000px for very large images)
+            // Download URL: original dimensions, capped at 2000px, quality 85.
             const downloadWidth = isValidDimensions
-              ? Math.min(numericWidth, 4000)
-              : 4000;
-            const downloadUrl = `${baseUrl}?w=${downloadWidth}&auto=format&q=95`;
+              ? Math.min(numericWidth, 2000)
+              : 2000;
+            const downloadUrl = `${baseUrl}?w=${downloadWidth}&auto=format&q=85`;
 
             // Use original dimensions when available (no artificial upscaling)
             const baseWidth = isValidDimensions

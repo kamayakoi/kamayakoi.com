@@ -47,7 +47,7 @@ function ProductImageCarousel({
                   }
                   fill
                   className="object-cover"
-                  quality={100}
+                  quality={75}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-transparent"></div>
               </div>
@@ -236,7 +236,7 @@ function ProductDetail({ product }: ProductDetailContentProps) {
                   }
                   fill
                   className="object-cover"
-                  quality={100}
+                  quality={75}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-transparent"></div>
               </div>

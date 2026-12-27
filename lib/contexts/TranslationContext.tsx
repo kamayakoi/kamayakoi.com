@@ -10,6 +10,8 @@ import {
 import {
   LANGUAGE_STORAGE_KEY,
   LEGACY_LANGUAGE_STORAGE_KEY,
+  LANGUAGE_COOKIE_KEY,
+  LEGACY_LANGUAGE_COOKIE_KEY,
   setLanguageCookie,
   isSupportedLanguage,
 } from '@/lib/i18n/language-cookie';
@@ -30,12 +32,28 @@ function readStoredLanguage(): Language | null {
     return current;
   }
 
+  // Fall back to the language cookie (set by middleware from Accept-Language)
+  // when nothing is stored locally yet.
+  const cookieLanguage = readLanguageCookie();
+  if (cookieLanguage) return cookieLanguage;
+
   const legacy = getLocalStorageItem(LEGACY_LANGUAGE_STORAGE_KEY);
   if (isSupportedLanguage(legacy ?? undefined)) {
     setLocalStorageItem(LANGUAGE_STORAGE_KEY, legacy as string);
     return legacy;
   }
 
+  return null;
+}
+
+function readLanguageCookie(): Language | null {
+  if (typeof document === 'undefined') return null;
+  const cookies = document.cookie ? document.cookie.split('; ') : [];
+  for (const key of [LANGUAGE_COOKIE_KEY, LEGACY_LANGUAGE_COOKIE_KEY]) {
+    const match = cookies.find(c => c.startsWith(`${key}=`));
+    const value = match?.slice(key.length + 1);
+    if (isSupportedLanguage(value)) return value;
+  }
   return null;
 }
 
@@ -48,6 +66,11 @@ export function TranslationProvider({
 }) {
   const [currentLanguage, setCurrentLanguage] =
     useState<Language>(initialLanguage);
+
+  // Keep <html lang> in sync, since the server now always renders the default.
+  useEffect(() => {
+    document.documentElement.lang = currentLanguage;
+  }, [currentLanguage]);
 
   useEffect(() => {
     const savedLanguage = readStoredLanguage();

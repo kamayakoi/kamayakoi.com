@@ -106,7 +106,9 @@ export function HeroSection({
   const { currentLanguage } = useTranslation();
   const { button } = useTheme();
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
+  // Videos do not autoplay: loading a hero video pulls tens of MB from Sanity.
+  // The visitor starts playback with the play button.
+  const [isPlaying, setIsPlaying] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [showLeftArrow, setShowLeftArrow] = useState(false);
   const [showRightArrow, setShowRightArrow] = useState(false);
@@ -235,12 +237,11 @@ export function HeroSection({
     }
   }, [currentItem, isPlaying]);
 
-  // Set isPlaying to true when switching to a video
+  // Reset playback when switching slides so a new video is not fetched
+  // until the visitor presses play.
   useEffect(() => {
-    if (currentItem?.type === 'video') {
-      setIsPlaying(true);
-    }
-  }, [currentIndex, currentItem]);
+    setIsPlaying(false);
+  }, [currentIndex]);
 
   // Keep video muted state in sync
   useEffect(() => {
@@ -367,13 +368,18 @@ export function HeroSection({
         return (
           <video
             ref={videoRef}
-            autoPlay
             loop
             muted={isMuted}
             playsInline
+            preload="none"
             className="absolute inset-0 w-full h-full object-cover"
             src={videoSrc}
-            poster={currentItem.thumbnail || currentItem.src}
+            poster={
+              currentItem.thumbnail &&
+              !/\.(mp4|mov|webm)(\?|$)/i.test(currentItem.thumbnail)
+                ? currentItem.thumbnail
+                : undefined
+            }
           />
         );
       }
@@ -497,7 +503,7 @@ export function HeroSection({
                 <button
                   onClick={togglePlayPause}
                   className={`p-4 rounded-sm border-2 transition-all duration-300 ${
-                    showControls
+                    showControls || !isPlaying
                       ? 'opacity-100 scale-100'
                       : 'opacity-0 scale-95'
                   } ${

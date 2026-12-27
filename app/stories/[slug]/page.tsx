@@ -25,6 +25,18 @@ export async function generateMetadata({
   };
 }
 
+// Prerender story pages so they are served from the CDN.
+export async function generateStaticParams() {
+  const { getAllBlogPosts } = await import('@/lib/sanity/queries');
+  const posts = await getAllBlogPosts();
+  return ((posts ?? []) as Array<{ slug?: string | { current?: string } }>)
+    .map(post => ({
+      slug:
+        typeof post.slug === 'string' ? post.slug : post.slug?.current || '',
+    }))
+    .filter(p => p.slug);
+}
+
 export default function StoryPage({ params }: PageProps) {
   return (
     <Suspense fallback={<StoryPageSkeleton />}>

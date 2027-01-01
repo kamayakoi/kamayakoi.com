@@ -37,6 +37,19 @@ export function sanityImageUrl(
   return `${base}?${params.toString()}`;
 }
 
+/** Small poster for video players; overrides the default image width. */
+export function sanityPosterUrl(url?: string | null): string | undefined {
+  if (!url || /\.(mp4|mov|webm)(\?|$)/i.test(url)) return undefined;
+  if (!isSanityImageUrl(url)) return url;
+  const [base, query = ''] = url.split('?');
+  const params = new URLSearchParams(query);
+  params.set('w', '720');
+  params.set('auto', 'format');
+  params.set('q', '75');
+  params.set('fit', 'max');
+  return base + '?' + params.toString();
+}
+
 /**
  * Deep-rewrite every Sanity image URL inside a query result (objects, arrays,
  * nested asset documents). Video/audio file URLs (cdn.sanity.io/files/) are

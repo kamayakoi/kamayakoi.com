@@ -221,6 +221,8 @@ export default function EventPageContent({
                 <EventMediaDisplay
                   flyerUrl={event.flyer?.url}
                   promoVideoUrl={event.promoVideoUrl}
+                  eventDate={event.date}
+                  playOnce
                   eventTitle={event.title}
                   eventSlug={slug}
                 />

@@ -14,6 +14,7 @@ import { useTranslation } from '@/lib/contexts/TranslationContext';
 import { useTheme } from '@/lib/contexts/ThemeContext';
 import { t } from '@/lib/i18n/translations';
 import { motion } from 'framer-motion';
+import { sanityPosterUrl } from '@/lib/sanity/image-url';
 
 // Define content item interface
 interface ContentItem {
@@ -109,6 +110,11 @@ export function HeroSection({
   // Videos do not autoplay: loading a hero video pulls tens of MB from Sanity.
   // The visitor starts playback with the play button.
   const [isPlaying, setIsPlaying] = useState(false);
+  // Attach a video source only after the visitor presses play on this slide.
+  const [requestedVideo, setRequestedVideo] = useState<{
+    index: number;
+    src: string;
+  } | null>(null);
   const [showControls, setShowControls] = useState(false);
   const [showLeftArrow, setShowLeftArrow] = useState(false);
   const [showRightArrow, setShowRightArrow] = useState(false);
@@ -241,6 +247,7 @@ export function HeroSection({
   // until the visitor presses play.
   useEffect(() => {
     setIsPlaying(false);
+    setRequestedVideo(null);
   }, [currentIndex]);
 
   // Keep video muted state in sync
@@ -329,6 +336,10 @@ export function HeroSection({
   }, [goToNext, goToPrev]);
 
   const togglePlayPause = () => {
+    if (!isPlaying) {
+      const src = currentItem.videoUrl || currentItem.src;
+      if (src) setRequestedVideo({ index: currentIndex, src });
+    }
     setIsPlaying(!isPlaying);
   };
 
@@ -368,18 +379,20 @@ export function HeroSection({
         return (
           <video
             ref={videoRef}
-            loop
+            key={String(currentIndex) + ':' + videoSrc}
+            loop={false}
             muted={isMuted}
             playsInline
             preload="none"
             className="absolute inset-0 w-full h-full object-cover"
-            src={videoSrc}
-            poster={
-              currentItem.thumbnail &&
-              !/\.(mp4|mov|webm)(\?|$)/i.test(currentItem.thumbnail)
-                ? currentItem.thumbnail
+            src={
+              requestedVideo?.index === currentIndex &&
+              requestedVideo.src === videoSrc
+                ? videoSrc
                 : undefined
             }
+            poster={sanityPosterUrl(currentItem.thumbnail) || '/banner.webp'}
+            onEnded={() => setIsPlaying(false)}
           />
         );
       }

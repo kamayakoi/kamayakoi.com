@@ -1,158 +1,309 @@
 'use client';
 
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState, useCallback } from 'react';
 import Image from 'next/image';
-import { Volume2, VolumeX, ImageIcon, Play } from 'lucide-react';
+import {
+  Volume2,
+  VolumeX,
+  ImageIcon,
+  Play,
+  Pause,
+  RotateCcw,
+} from 'lucide-react';
 import { useMusic } from '@/lib/contexts/MusicContext';
 import { useMedia } from '@/lib/contexts/MediaContext';
+import { useTranslation } from '@/lib/contexts/TranslationContext';
+import { sanityPosterUrl } from '@/lib/sanity/image-url';
 
 interface EventMediaDisplayProps {
   flyerUrl?: string;
   promoVideoUrl?: string;
   eventTitle: string;
-  eventSlug: string; // Add slug to identify the event
+  eventSlug: string;
+  eventDate?: string;
+  // Enable only on the event's own page. Lists and cards stay click-to-play.
+  playOnce?: boolean;
 }
 
-export function EventMediaDisplay({
+const buttonClass =
+  'p-2 bg-black/40 hover:bg-black/60 rounded-sm text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white transition-colors duration-200 backdrop-blur-sm';
+
+function releaseVideo(video: HTMLVideoElement | null) {
+  if (!video || !video.getAttribute('src')) return;
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+}
+
+export function EventMediaDisplay(props: EventMediaDisplayProps) {
+  const key = [props.eventSlug, props.promoVideoUrl, props.eventDate].join('|');
+  return <EventMedia key={key} {...props} />;
+}
+
+function EventMedia({
   flyerUrl,
   promoVideoUrl,
   eventTitle,
-  eventSlug,
+  eventDate,
+  playOnce = false,
 }: EventMediaDisplayProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const {
     pause: pauseMusic,
     play: playMusic,
     isPlaying: isMusicPlaying,
   } = useMusic();
-  const { saveVideoState, getVideoState, setVideoPlaying } = useMedia();
+  const { setVideoPlaying } = useMedia();
+  const { currentLanguage } = useTranslation();
+  const fr = currentLanguage === 'fr';
 
-  // Determine if both media types are available
-  const hasBoth = flyerUrl && promoVideoUrl;
+  const [loaded, setLoaded] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [showImage, setShowImage] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
 
-  // State to manage which media to show. When a flyer exists, start on the
-  // flyer so the promo video (often tens of MB from Sanity) is only fetched
-  // when the visitor chooses to play it.
-  const [showVideo, setShowVideo] = useState(!!promoVideoUrl && !flyerUrl);
-  const [videoRequested, setVideoRequested] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-
-  // Load saved video state on mount
+  // Each visit starts the video automatically at most once.
+  const handledRef = useRef(false);
+  const pausedOutOfViewRef = useRef(false);
+  const mutedRef = useRef(true);
+  const musicRef = useRef({ pauseMusic, isMusicPlaying });
   useEffect(() => {
-    if (promoVideoUrl && videoRef.current) {
-      const savedState = getVideoState(eventSlug);
-      if (savedState) {
-        videoRef.current.currentTime = savedState.currentTime;
-        videoRef.current.muted = savedState.muted;
-        setIsMuted(savedState.muted);
-      }
-    }
-  }, [promoVideoUrl, eventSlug, getVideoState]);
+    musicRef.current = { pauseMusic, isMusicPlaying };
+  }, [pauseMusic, isMusicPlaying]);
 
-  // Pause music if video is playing
+  const poster = sanityPosterUrl(flyerUrl);
+
+  const startVideo = useCallback(
+    (restart = false) => {
+      const video = videoRef.current;
+      if (!video || !promoVideoUrl) return;
+      handledRef.current = true;
+      pausedOutOfViewRef.current = false;
+      setShowImage(false);
+      setEnded(false);
+      setLoaded(true);
+      if (video.getAttribute('src') !== promoVideoUrl) {
+        video.preload = 'metadata';
+        video.src = promoVideoUrl;
+      }
+      if (restart || video.ended) video.currentTime = 0;
+      video.loop = false;
+      video.muted = mutedRef.current;
+      video.playsInline = true;
+      const promise = video.play();
+      if (promise) {
+        // Keep the manual play button if the browser blocks autoplay.
+        promise.catch(() => setPlaying(video.paused ? false : true));
+      }
+    },
+    [promoVideoUrl]
+  );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const video = videoRef.current;
+    if (!playOnce || !promoVideoUrl || !container || !video) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    let visible = false;
+    const update = () => {
+      if (!visible || document.visibilityState !== 'visible') {
+        if (!video.paused && !video.ended) {
+          pausedOutOfViewRef.current = true;
+          video.pause();
+        }
+        return;
+      }
+      if (!handledRef.current) {
+        handledRef.current = true;
+        // Event pages are statically cached: use the time of the actual visit.
+        const time = eventDate ? Date.parse(eventDate) : NaN;
+        if (Number.isFinite(time) && time >= Date.now()) {
+          mutedRef.current = true;
+          setIsMuted(true);
+          startVideo();
+        }
+      } else if (pausedOutOfViewRef.current) {
+        pausedOutOfViewRef.current = false;
+        if (video.getAttribute('src') && !video.ended) {
+          video.play().catch(() => setPlaying(!video.paused));
+        }
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      entries => {
+        const entry = entries[entries.length - 1];
+        visible =
+          entry.isIntersecting &&
+          (entry.intersectionRatio >= 0.25 ||
+            (visible && entry.intersectionRatio > 0));
+        update();
+      },
+      { threshold: [0, 0.25] }
+    );
+    observer.observe(container);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [playOnce, promoVideoUrl, eventDate, startVideo]);
+
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
-
-    const handlePlay = () => {
-      if (isMusicPlaying) {
-        pauseMusic();
-      }
-      setVideoPlaying(true);
-    };
-
-    const handlePause = () => {
-      setVideoPlaying(false);
-    };
-
-    video.addEventListener('play', handlePlay);
-    video.addEventListener('pause', handlePause);
-
     return () => {
-      video.removeEventListener('play', handlePlay);
-      video.removeEventListener('pause', handlePause);
-    };
-  }, [isMusicPlaying, pauseMusic, setVideoPlaying]);
-
-  // Save video state on unmount
-  useEffect(() => {
-    const videoElement = videoRef.current;
-    return () => {
-      if (videoElement && promoVideoUrl) {
-        saveVideoState(
-          eventSlug,
-          videoElement.currentTime,
-          videoElement.muted,
-          !videoElement.paused
-        );
+      if (video) {
+        releaseVideo(video);
+        setVideoPlaying(false);
       }
     };
-  }, [promoVideoUrl, eventSlug, saveVideoState]);
+  }, [promoVideoUrl, setVideoPlaying]);
 
-  const toggleMute = () => {
-    if (videoRef.current) {
-      const newMutedState = !videoRef.current.muted;
-      videoRef.current.muted = newMutedState;
-      setIsMuted(newMutedState);
-    }
-  };
+  if (promoVideoUrl) {
+    const toggleMute = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      const next = !mutedRef.current;
+      mutedRef.current = next;
+      video.muted = next;
+      setIsMuted(next);
+      if (!next && !video.paused && musicRef.current.isMusicPlaying) {
+        musicRef.current.pauseMusic();
+      }
+    };
 
-  const toggleMediaType = () => {
-    if (hasBoth) {
-      const newShowVideo = !showVideo;
-      setShowVideo(newShowVideo);
-
-      if (newShowVideo) {
-        setVideoRequested(true);
-        // Switching to video - pause music if it's playing
-        if (isMusicPlaying) {
-          pauseMusic();
+    const toggleMediaType = () => {
+      handledRef.current = true;
+      pausedOutOfViewRef.current = false;
+      if (!showImage) {
+        releaseVideo(videoRef.current);
+        setLoaded(false);
+        setPlaying(false);
+        setEnded(false);
+        setShowImage(true);
+        try {
+          if (localStorage.getItem('music-was-playing') === 'true') playMusic();
+        } catch {
+          // Storage may be unavailable.
         }
       } else {
-        // Switching to image - resume music if it was playing before
-        const wasMusicPlaying = localStorage.getItem('music-was-playing');
-        if (wasMusicPlaying === 'true') {
-          playMusic();
-        }
+        startVideo(true);
       }
-    }
-  };
+    };
 
-  const currentMedia = showVideo ? 'video' : 'image';
+    const playLabel = ended
+      ? fr
+        ? 'Revoir la vidéo'
+        : 'Replay video'
+      : fr
+        ? 'Lire la vidéo'
+        : 'Play video';
 
-  if (currentMedia === 'video' && promoVideoUrl) {
     return (
-      <div className="relative w-full h-full">
+      <div ref={containerRef} className="relative w-full h-full">
         <video
           ref={videoRef}
-          src={promoVideoUrl}
-          autoPlay={videoRequested}
-          loop
+          loop={false}
           muted={isMuted}
           playsInline
-          controls={!videoRequested}
-          preload={videoRequested ? 'auto' : 'none'}
-          poster={flyerUrl}
-          className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 hover:scale-105"
+          preload={loaded ? 'metadata' : 'none'}
+          poster={poster}
+          aria-label={eventTitle}
+          className="absolute inset-0 w-full h-full object-cover"
+          onPlay={() => {
+            setPlaying(true);
+            setEnded(false);
+            setVideoPlaying(true);
+            if (!mutedRef.current && musicRef.current.isMusicPlaying) {
+              musicRef.current.pauseMusic();
+            }
+          }}
+          onPause={() => {
+            setPlaying(false);
+            setVideoPlaying(false);
+          }}
+          onEnded={() => {
+            setPlaying(false);
+            setEnded(true);
+            setVideoPlaying(false);
+          }}
+          onError={() => setPlaying(false)}
         />
 
-        {/* Controls Overlay */}
-        <div className="absolute bottom-4 right-4 z-40 flex items-center space-x-2">
-          <button
-            onClick={toggleMute}
-            className="p-2 bg-black/20 hover:bg-black/40 rounded-sm text-white focus:outline-none transition-colors duration-200 backdrop-blur-sm"
-            aria-label={isMuted ? 'Unmute video' : 'Mute video'}
-          >
-            {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
+        {showImage && flyerUrl && (
+          <Image
+            src={flyerUrl}
+            alt={eventTitle}
+            fill
+            className="object-cover"
+          />
+        )}
 
-          {hasBoth && (
+        {!showImage && !playing && (
+          <div className="absolute inset-0 z-30 flex items-end justify-start p-4 pointer-events-none">
             <button
-              onClick={toggleMediaType}
-              className="p-2 bg-black/20 hover:bg-black/40 rounded-sm text-white focus:outline-none transition-colors duration-200 backdrop-blur-sm"
-              aria-label="Switch to image"
+              type="button"
+              onClick={() => startVideo(ended)}
+              className="pointer-events-auto flex items-center gap-2 px-3 py-2 bg-black/60 hover:bg-black/75 rounded-sm text-white text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              aria-label={playLabel}
             >
-              <ImageIcon size={16} />
+              {ended ? <RotateCcw size={16} /> : <Play size={16} />}
+              <span>{ended ? (fr ? 'Revoir' : 'Replay') : playLabel}</span>
+            </button>
+          </div>
+        )}
+
+        <div className="absolute bottom-4 right-4 z-40 flex items-center space-x-2">
+          {!showImage && playing && (
+            <button
+              type="button"
+              onClick={() => {
+                pausedOutOfViewRef.current = false;
+                videoRef.current?.pause();
+              }}
+              className={buttonClass}
+              aria-label={fr ? 'Mettre la vidéo en pause' : 'Pause video'}
+            >
+              <Pause size={16} />
+            </button>
+          )}
+          {!showImage && loaded && (
+            <button
+              type="button"
+              onClick={toggleMute}
+              className={buttonClass}
+              aria-label={
+                isMuted
+                  ? fr
+                    ? 'Activer le son de la vidéo'
+                    : 'Unmute video'
+                  : fr
+                    ? 'Couper le son de la vidéo'
+                    : 'Mute video'
+              }
+            >
+              {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+          )}
+          {flyerUrl && (
+            <button
+              type="button"
+              onClick={toggleMediaType}
+              className={buttonClass}
+              aria-label={
+                showImage
+                  ? fr
+                    ? 'Afficher la vidéo'
+                    : 'Switch to video'
+                  : fr
+                    ? 'Afficher l’image'
+                    : 'Switch to image'
+              }
+            >
+              {showImage ? <Play size={16} /> : <ImageIcon size={16} />}
             </button>
           )}
         </div>
@@ -160,7 +311,6 @@ export function EventMediaDisplay({
     );
   }
 
-  // Fallback to image if video isn't available or if toggled
   if (flyerUrl) {
     return (
       <div className="relative w-full h-full">
@@ -171,17 +321,6 @@ export function EventMediaDisplay({
           fill
           className="object-cover transition-transform duration-700 hover:scale-105"
         />
-        {hasBoth && (
-          <div className="absolute bottom-4 right-4 z-40">
-            <button
-              onClick={toggleMediaType}
-              className="p-2 bg-black/20 hover:bg-black/40 rounded-sm text-white focus:outline-none transition-colors duration-200 backdrop-blur-sm"
-              aria-label="Switch to video"
-            >
-              <Play size={16} />
-            </button>
-          </div>
-        )}
       </div>
     );
   }

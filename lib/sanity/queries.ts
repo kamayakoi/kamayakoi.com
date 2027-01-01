@@ -689,7 +689,6 @@ export interface EventParallaxData {
   title: string;
   slug: string;
   featuredImage: string;
-  promoVideoUrl?: string; // Add video URL support
   date?: string;
   description?: string;
   ticketsAvailable?: boolean;
@@ -727,7 +726,6 @@ export const getEventsForParallax = async (
     title,
     "slug": slug.current,
     "featuredImage": flyer.asset->url,
-    "promoVideoUrl": promoVideo.asset->url,
     date,
     description,
     ticketsAvailable

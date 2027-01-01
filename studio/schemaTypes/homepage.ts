@@ -37,7 +37,7 @@ export default defineType({
       ],
       description:
         'Select events to feature in the hero section carousel. These will appear alongside videos and images that visitors can navigate through.',
-      validation: (Rule) => Rule.max(5),
+      validation: (Rule) => Rule.max(6),
     }),
     defineField({
       name: 'primaryButtonColor',
